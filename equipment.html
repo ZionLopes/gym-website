@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GymOS — Equipment</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<aside class="sidebar">
+  <div class="sidebar-logo"><h1>GymOS</h1><p>Management System</p></div>
+  <nav class="sidebar-nav">
+    <a href="index.html"     class="nav-link"><span class="icon">⊞</span> Dashboard</a>
+    <a href="members.html"   class="nav-link"><span class="icon">👤</span> Members</a>
+    <a href="trainers.html"  class="nav-link"><span class="icon">💪</span> Trainers</a>
+    <a href="payments.html"  class="nav-link"><span class="icon">💳</span> Payments</a>
+    <a href="equipment.html" class="nav-link active"><span class="icon">🏋</span> Equipment</a>
+    <a href="attendance.html"class="nav-link"><span class="icon">📋</span> Attendance</a>
+  </nav>
+  <div class="sidebar-footer">GymOS v1.0</div>
+</aside>
+
+<div class="main">
+  <div class="topbar">
+    <h2>Equipment</h2>
+    <div class="topbar-actions">
+      <button class="btn btn-ghost" onclick="openMaintModal()">+ Log Maintenance</button>
+      <button class="btn btn-primary" onclick="openModal()">+ Add Equipment</button>
+    </div>
+  </div>
+
+  <div class="content">
+    <div class="table-card">
+      <div class="table-header">
+        <span class="table-title">All Equipment</span>
+        <input class="search-input" type="text" placeholder="Search equipment…" id="search" oninput="filterTable()">
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Category</th>
+            <th>Purchased</th>
+            <th>Condition</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="equip-table">
+          <tr><td colspan="5"><div class="loading"><div class="spinner"></div> Loading…</div></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="table-card" style="margin-top:20px">
+      <div class="table-header">
+        <span class="table-title">Maintenance Log</span>
+      </div>
+      <table>
+        <thead>
+          <tr><th>Equipment</th><th>Service Date</th><th>Notes</th><th>Cost</th></tr>
+        </thead>
+        <tbody id="maint-table">
+          <tr><td colspan="4"><div class="loading"><div class="spinner"></div> Loading…</div></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- Add Equipment Modal -->
+<div class="modal-overlay" id="modal">
+  <div class="modal">
+    <div class="modal-head">
+      <span class="modal-title" id="modal-title">Add Equipment</span>
+      <button class="modal-close" onclick="closeModal()">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-grid">
+        <div class="form-group full"><label class="form-label">Equipment Name</label>
+          <input class="form-input" id="f-name" placeholder="Treadmill Pro X3"></div>
+        <div class="form-group"><label class="form-label">Category</label>
+          <select class="form-select" id="f-cat">
+            <option value="Cardio">Cardio</option>
+            <option value="Strength">Strength</option>
+            <option value="Flexibility">Flexibility</option>
+            <option value="Accessories">Accessories</option>
+          </select>
+        </div>
+        <div class="form-group"><label class="form-label">Purchase Date</label>
+          <input class="form-input" id="f-date" type="date"></div>
+        <div class="form-group full"><label class="form-label">Condition</label>
+          <select class="form-select" id="f-cond">
+            <option value="good">Good</option>
+            <option value="fair">Fair</option>
+            <option value="needs_repair">Needs Repair</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-actions">
+        <button class="btn btn-ghost" onclick="closeModal()">Cancel</button>
+        <button class="btn btn-primary" onclick="saveEquipment()">Save</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Log Maintenance Modal -->
+<div class="modal-overlay" id="maint-modal">
+  <div class="modal">
+    <div class="modal-head">
+      <span class="modal-title">Log Maintenance</span>
+      <button class="modal-close" onclick="closeMaintModal()">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-grid">
+        <div class="form-group full"><label class="form-label">Equipment</label>
+          <select class="form-select" id="m-equip"><option value="">Select equipment…</option></select>
+        </div>
+        <div class="form-group"><label class="form-label">Service Date</label>
+          <input class="form-input" id="m-date" type="date"></div>
+        <div class="form-group"><label class="form-label">Cost (₹)</label>
+          <input class="form-input" id="m-cost" type="number" placeholder="500"></div>
+        <div class="form-group full"><label class="form-label">Notes</label>
+          <input class="form-input" id="m-notes" placeholder="Belt replaced, lubricated…"></div>
+      </div>
+      <div class="form-actions">
+        <button class="btn btn-ghost" onclick="closeMaintModal()">Cancel</button>
+        <button class="btn btn-primary" onclick="saveMaintenance()">Save Log</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script type="module">
+import { supabase } from './js/supabase.js';
+
+let allEquip = [];
+let editId = null;
+
+function toast(msg, type='success') {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.className = `toast ${type} show`;
+  setTimeout(() => t.className = 'toast', 3000);
+}
+
+function condBadge(c) {
+  if (c === 'good')         return '<span class="badge badge-green">Good</span>';
+  if (c === 'fair')         return '<span class="badge badge-amber">Fair</span>';
+  if (c === 'needs_repair') return '<span class="badge badge-red">Needs Repair</span>';
+  return c;
+}
+
+async function loadEquipment() {
+  const { data } = await supabase.from('equipment').select('*').order('category');
+  allEquip = data || [];
+  renderTable(allEquip);
+  // Populate maintenance dropdown
+  const sel = document.getElementById('m-equip');
+  sel.innerHTML = '<option value="">Select equipment…</option>';
+  allEquip.forEach(e => { const o = document.createElement('option'); o.value = e.equipment_id; o.textContent = e.name; sel.appendChild(o); });
+}
+
+function renderTable(rows) {
+  document.getElementById('equip-table').innerHTML = rows.length
+    ? rows.map(e => `<tr>
+        <td><strong>${e.name}</strong></td>
+        <td><span class="badge badge-blue">${e.category||'—'}</span></td>
+        <td style="color:var(--muted)">${e.purchase_date||'—'}</td>
+        <td>${condBadge(e.condition)}</td>
+        <td>
+          <button class="btn btn-ghost btn-sm" onclick="editEquip(${e.equipment_id})">Edit</button>
+          <button class="btn btn-danger btn-sm" onclick="deleteEquip(${e.equipment_id})">Delete</button>
+        </td>
+      </tr>`).join('')
+    : '<tr><td colspan="5"><div class="empty-state"><div class="empty-icon">🏋</div><p>No equipment added yet.</p></div></td></tr>';
+}
+
+async function loadMaintenance() {
+  const { data } = await supabase.from('maintenance')
+    .select('*, equipment(name)').order('service_date', { ascending:false });
+  document.getElementById('maint-table').innerHTML = (data||[]).length
+    ? data.map(m => `<tr>
+        <td>${m.equipment?.name||'—'}</td>
+        <td style="color:var(--muted)">${m.service_date}</td>
+        <td style="color:var(--muted)">${m.notes||'—'}</td>
+        <td style="color:var(--accent)">₹${parseFloat(m.cost||0).toLocaleString('en-IN')}</td>
+      </tr>`).join('')
+    : '<tr><td colspan="4"><div class="empty-state"><p>No maintenance logs yet.</p></div></td></tr>';
+}
+
+window.filterTable = () => {
+  const q = document.getElementById('search').value.toLowerCase();
+  renderTable(allEquip.filter(e => e.name.toLowerCase().includes(q) || (e.category||'').toLowerCase().includes(q)));
+};
+
+window.openModal = () => {
+  editId = null;
+  document.getElementById('modal-title').textContent = 'Add Equipment';
+  document.getElementById('f-name').value = '';
+  document.getElementById('f-date').value = '';
+  document.getElementById('f-cat').value  = 'Cardio';
+  document.getElementById('f-cond').value = 'good';
+  document.getElementById('modal').classList.add('open');
+};
+
+window.closeModal = () => document.getElementById('modal').classList.remove('open');
+
+window.editEquip = (id) => {
+  const e = allEquip.find(x => x.equipment_id === id);
+  if (!e) return;
+  editId = id;
+  document.getElementById('modal-title').textContent = 'Edit Equipment';
+  document.getElementById('f-name').value = e.name;
+  document.getElementById('f-date').value = e.purchase_date || '';
+  document.getElementById('f-cat').value  = e.category || 'Cardio';
+  document.getElementById('f-cond').value = e.condition || 'good';
+  document.getElementById('modal').classList.add('open');
+};
+
+window.saveEquipment = async () => {
+  const name = document.getElementById('f-name').value.trim();
+  if (!name) { toast('Equipment name required', 'error'); return; }
+  const payload = {
+    name,
+    category:      document.getElementById('f-cat').value,
+    purchase_date: document.getElementById('f-date').value || null,
+    condition:     document.getElementById('f-cond').value,
+  };
+  const { error } = editId
+    ? await supabase.from('equipment').update(payload).eq('equipment_id', editId)
+    : await supabase.from('equipment').insert(payload);
+  if (error) { toast(error.message, 'error'); return; }
+  toast(editId ? 'Equipment updated!' : 'Equipment added!');
+  closeModal();
+  loadEquipment();
+};
+
+window.deleteEquip = async (id) => {
+  if (!confirm('Delete this equipment and its maintenance logs?')) return;
+  await supabase.from('equipment').delete().eq('equipment_id', id);
+  toast('Equipment deleted');
+  loadEquipment();
+  loadMaintenance();
+};
+
+window.openMaintModal = () => {
+  document.getElementById('m-date').value  = new Date().toISOString().split('T')[0];
+  document.getElementById('m-cost').value  = '';
+  document.getElementById('m-notes').value = '';
+  document.getElementById('maint-modal').classList.add('open');
+};
+
+window.closeMaintModal = () => document.getElementById('maint-modal').classList.remove('open');
+
+window.saveMaintenance = async () => {
+  const equipment_id = document.getElementById('m-equip').value;
+  const service_date = document.getElementById('m-date').value;
+  if (!equipment_id || !service_date) { toast('Select equipment and date', 'error'); return; }
+  const { error } = await supabase.from('maintenance').insert({
+    equipment_id,
+    service_date,
+    notes: document.getElementById('m-notes').value || null,
+    cost:  parseFloat(document.getElementById('m-cost').value) || null,
+  });
+  if (error) { toast(error.message, 'error'); return; }
+  toast('Maintenance logged!');
+  closeMaintModal();
+  loadMaintenance();
+};
+
+loadEquipment();
+loadMaintenance();
+</script>
+</body>
+</html>

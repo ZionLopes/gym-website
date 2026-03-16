@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GymOS — Payments</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<aside class="sidebar">
+  <div class="sidebar-logo"><h1>GymOS</h1><p>Management System</p></div>
+  <nav class="sidebar-nav">
+    <a href="index.html"     class="nav-link"><span class="icon">⊞</span> Dashboard</a>
+    <a href="members.html"   class="nav-link"><span class="icon">👤</span> Members</a>
+    <a href="trainers.html"  class="nav-link"><span class="icon">💪</span> Trainers</a>
+    <a href="payments.html"  class="nav-link active"><span class="icon">💳</span> Payments</a>
+    <a href="equipment.html" class="nav-link"><span class="icon">🏋</span> Equipment</a>
+    <a href="attendance.html"class="nav-link"><span class="icon">📋</span> Attendance</a>
+  </nav>
+  <div class="sidebar-footer">GymOS v1.0</div>
+</aside>
+
+<div class="main">
+  <div class="topbar">
+    <h2>Payments</h2>
+    <div class="topbar-actions">
+      <button class="btn btn-primary" onclick="openModal()">+ Record Payment</button>
+    </div>
+  </div>
+
+  <div class="content">
+    <!-- Summary -->
+    <div class="stats-grid" style="grid-template-columns:repeat(3,1fr);margin-bottom:20px">
+      <div class="stat-card">
+        <div class="stat-label">This Month</div>
+        <div class="stat-value" id="s-month">—</div>
+        <div class="stat-sub">total collected</div>
+      </div>
+      <div class="stat-card green">
+        <div class="stat-label">Paid</div>
+        <div class="stat-value" id="s-paid">—</div>
+        <div class="stat-sub">transactions</div>
+      </div>
+      <div class="stat-card red">
+        <div class="stat-label">Pending</div>
+        <div class="stat-value" id="s-pending">—</div>
+        <div class="stat-sub">awaiting payment</div>
+      </div>
+    </div>
+
+    <div class="table-card">
+      <div class="table-header">
+        <span class="table-title">Payment History</span>
+        <input class="search-input" type="text" placeholder="Search by member…" id="search" oninput="filterTable()">
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Member</th>
+            <th>Amount</th>
+            <th>Date</th>
+            <th>Method</th>
+            <th>Status</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="payments-table">
+          <tr><td colspan="6"><div class="loading"><div class="spinner"></div> Loading…</div></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- Modal -->
+<div class="modal-overlay" id="modal">
+  <div class="modal">
+    <div class="modal-head">
+      <span class="modal-title">Record Payment</span>
+      <button class="modal-close" onclick="closeModal()">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-grid">
+        <div class="form-group full"><label class="form-label">Member</label>
+          <select class="form-select" id="f-member"><option value="">Select member…</option></select>
+        </div>
+        <div class="form-group"><label class="form-label">Amount (₹)</label>
+          <input class="form-input" id="f-amount" type="number" placeholder="1500"></div>
+        <div class="form-group"><label class="form-label">Payment Date</label>
+          <input class="form-input" id="f-date" type="date"></div>
+        <div class="form-group"><label class="form-label">Method</label>
+          <select class="form-select" id="f-method">
+            <option value="cash">Cash</option>
+            <option value="card">Card</option>
+            <option value="upi">UPI</option>
+            <option value="online">Online</option>
+          </select>
+        </div>
+        <div class="form-group"><label class="form-label">Status</label>
+          <select class="form-select" id="f-status">
+            <option value="paid">Paid</option>
+            <option value="pending">Pending</option>
+            <option value="failed">Failed</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-actions">
+        <button class="btn btn-ghost" onclick="closeModal()">Cancel</button>
+        <button class="btn btn-primary" onclick="savePayment()">Save Payment</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script type="module">
+import { supabase } from './js/supabase.js';
+
+let allPayments = [];
+
+function toast(msg, type='success') {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.className = `toast ${type} show`;
+  setTimeout(() => t.className = 'toast', 3000);
+}
+
+async function loadMembers() {
+  const { data } = await supabase.from('members').select('member_id, name').order('name');
+  const sel = document.getElementById('f-member');
+  data?.forEach(m => { const o = document.createElement('option'); o.value = m.member_id; o.textContent = m.name; sel.appendChild(o); });
+}
+
+async function loadPayments() {
+  const { data, error } = await supabase.from('payments')
+    .select('*, members(name)')
+    .order('created_at', { ascending:false });
+  if (error) { toast('Failed to load', 'error'); return; }
+  allPayments = data || [];
+  renderTable(allPayments);
+  updateStats();
+}
+
+function updateStats() {
+  const now = new Date();
+  const firstDay = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-01`;
+  const monthly = allPayments.filter(p => p.payment_date >= firstDay && p.status === 'paid');
+  const rev = monthly.reduce((s,p) => s + parseFloat(p.amount), 0);
+  document.getElementById('s-month').textContent = '₹' + rev.toLocaleString('en-IN');
+  document.getElementById('s-paid').textContent    = allPayments.filter(p => p.status==='paid').length;
+  document.getElementById('s-pending').textContent = allPayments.filter(p => p.status==='pending').length;
+}
+
+function renderTable(rows) {
+  document.getElementById('payments-table').innerHTML = rows.length
+    ? rows.map(p => `<tr>
+        <td><strong>${p.members?.name||'—'}</strong></td>
+        <td style="color:var(--accent);font-weight:500">₹${parseFloat(p.amount).toLocaleString('en-IN')}</td>
+        <td style="color:var(--muted)">${p.payment_date||'—'}</td>
+        <td><span class="badge badge-gray">${p.method}</span></td>
+        <td><span class="badge ${p.status==='paid'?'badge-green':p.status==='pending'?'badge-amber':'badge-red'}">${p.status}</span></td>
+        <td>
+          ${p.status==='pending' ? `<button class="btn btn-ghost btn-sm" onclick="markPaid(${p.payment_id})">Mark Paid</button>` : ''}
+          <button class="btn btn-danger btn-sm" onclick="deletePayment(${p.payment_id})">Delete</button>
+        </td>
+      </tr>`).join('')
+    : '<tr><td colspan="6"><div class="empty-state"><div class="empty-icon">💳</div><p>No payments yet.</p></div></td></tr>';
+}
+
+window.filterTable = () => {
+  const q = document.getElementById('search').value.toLowerCase();
+  renderTable(allPayments.filter(p => (p.members?.name||'').toLowerCase().includes(q)));
+};
+
+window.openModal = () => {
+  document.getElementById('f-member').value = '';
+  document.getElementById('f-amount').value = '';
+  document.getElementById('f-date').value   = new Date().toISOString().split('T')[0];
+  document.getElementById('f-method').value = 'cash';
+  document.getElementById('f-status').value = 'paid';
+  document.getElementById('modal').classList.add('open');
+};
+
+window.closeModal = () => document.getElementById('modal').classList.remove('open');
+
+window.savePayment = async () => {
+  const member_id = document.getElementById('f-member').value;
+  const amount    = document.getElementById('f-amount').value;
+  if (!member_id || !amount) { toast('Member and amount required', 'error'); return; }
+
+  const { error } = await supabase.from('payments').insert({
+    member_id, amount: parseFloat(amount),
+    payment_date: document.getElementById('f-date').value,
+    method: document.getElementById('f-method').value,
+    status: document.getElementById('f-status').value,
+  });
+  if (error) { toast(error.message, 'error'); return; }
+  toast('Payment recorded!');
+  closeModal();
+  loadPayments();
+};
+
+window.markPaid = async (id) => {
+  const { error } = await supabase.from('payments').update({ status:'paid' }).eq('payment_id', id);
+  if (error) { toast(error.message, 'error'); return; }
+  toast('Marked as paid!');
+  loadPayments();
+};
+
+window.deletePayment = async (id) => {
+  if (!confirm('Delete this payment record?')) return;
+  await supabase.from('payments').delete().eq('payment_id', id);
+  toast('Payment deleted');
+  loadPayments();
+};
+
+loadMembers();
+loadPayments();
+</script>
+</body>
+</html>

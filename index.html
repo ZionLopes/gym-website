@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GymOS — Dashboard</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<!-- Sidebar -->
+<aside class="sidebar">
+  <div class="sidebar-logo">
+    <h1>GymOS</h1>
+    <p>Management System</p>
+  </div>
+  <nav class="sidebar-nav">
+    <a href="index.html"     class="nav-link active"><span class="icon">⊞</span> Dashboard</a>
+    <a href="members.html"   class="nav-link"><span class="icon">👤</span> Members</a>
+    <a href="trainers.html"  class="nav-link"><span class="icon">💪</span> Trainers</a>
+    <a href="payments.html"  class="nav-link"><span class="icon">💳</span> Payments</a>
+    <a href="equipment.html" class="nav-link"><span class="icon">🏋</span> Equipment</a>
+    <a href="attendance.html"class="nav-link"><span class="icon">📋</span> Attendance</a>
+  </nav>
+  <div class="sidebar-footer">GymOS v1.0</div>
+</aside>
+
+<!-- Main -->
+<div class="main">
+  <div class="topbar">
+    <h2>Dashboard</h2>
+    <div class="topbar-actions">
+      <span id="today-date" style="font-size:12px;color:var(--muted)"></span>
+    </div>
+  </div>
+
+  <div class="content">
+    <!-- Stat Cards -->
+    <div class="stats-grid">
+      <div class="stat-card">
+        <div class="stat-label">Total Members</div>
+        <div class="stat-value" id="stat-members">—</div>
+        <div class="stat-sub">registered members</div>
+      </div>
+      <div class="stat-card green">
+        <div class="stat-label">Active Memberships</div>
+        <div class="stat-value" id="stat-active">—</div>
+        <div class="stat-sub">valid today</div>
+      </div>
+      <div class="stat-card blue">
+        <div class="stat-label">Monthly Revenue</div>
+        <div class="stat-value" id="stat-revenue">—</div>
+        <div class="stat-sub">this month</div>
+      </div>
+      <div class="stat-card red">
+        <div class="stat-label">Equipment Issues</div>
+        <div class="stat-value" id="stat-equipment">—</div>
+        <div class="stat-sub">need repair</div>
+      </div>
+    </div>
+
+    <div class="two-col">
+      <!-- Recent Members -->
+      <div class="table-card">
+        <div class="table-header">
+          <span class="table-title">Recent Members</span>
+          <a href="members.html" class="btn btn-ghost btn-sm">View All</a>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Joined</th>
+              <th>Plan</th>
+            </tr>
+          </thead>
+          <tbody id="recent-members">
+            <tr><td colspan="3"><div class="loading"><div class="spinner"></div> Loading…</div></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Recent Payments -->
+      <div class="table-card">
+        <div class="table-header">
+          <span class="table-title">Recent Payments</span>
+          <a href="payments.html" class="btn btn-ghost btn-sm">View All</a>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>Member</th>
+              <th>Amount</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="recent-payments">
+            <tr><td colspan="3"><div class="loading"><div class="spinner"></div> Loading…</div></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Equipment Status -->
+    <div class="table-card" style="margin-top:20px">
+      <div class="table-header">
+        <span class="table-title">Equipment Status</span>
+        <a href="equipment.html" class="btn btn-ghost btn-sm">Manage</a>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Equipment</th>
+            <th>Category</th>
+            <th>Condition</th>
+            <th>Purchased</th>
+          </tr>
+        </thead>
+        <tbody id="equip-table">
+          <tr><td colspan="4"><div class="loading"><div class="spinner"></div> Loading…</div></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script type="module">
+import { supabase } from './js/supabase.js';
+
+document.getElementById('today-date').textContent =
+  new Date().toLocaleDateString('en-IN', { weekday:'long', year:'numeric', month:'long', day:'numeric' });
+
+function condBadge(c) {
+  if (c === 'good')         return '<span class="badge badge-green">Good</span>';
+  if (c === 'fair')         return '<span class="badge badge-amber">Fair</span>';
+  if (c === 'needs_repair') return '<span class="badge badge-red">Needs Repair</span>';
+  return c;
+}
+
+function planBadge(p) {
+  const m = { monthly:'badge-blue', quarterly:'badge-amber', annual:'badge-green' };
+  return `<span class="badge ${m[p]||'badge-gray'}">${p||'—'}</span>`;
+}
+
+async function loadDashboard() {
+  // Total members
+  const { count: mCount } = await supabase.from('members').select('*', { count:'exact', head:true });
+  document.getElementById('stat-members').textContent = mCount ?? 0;
+
+  // Active memberships
+  const today = new Date().toISOString().split('T')[0];
+  const { count: aCount } = await supabase.from('memberships')
+    .select('*', { count:'exact', head:true })
+    .gte('end_date', today);
+  document.getElementById('stat-active').textContent = aCount ?? 0;
+
+  // Monthly revenue
+  const now = new Date();
+  const firstDay = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-01`;
+  const { data: payments } = await supabase.from('payments')
+    .select('amount').eq('status','paid').gte('payment_date', firstDay);
+  const rev = payments?.reduce((s,p) => s + parseFloat(p.amount), 0) || 0;
+  document.getElementById('stat-revenue').textContent = '₹' + rev.toLocaleString('en-IN');
+
+  // Equipment needing repair
+  const { count: eCount } = await supabase.from('equipment')
+    .select('*', { count:'exact', head:true }).eq('condition','needs_repair');
+  document.getElementById('stat-equipment').textContent = eCount ?? 0;
+
+  // Recent members
+  const { data: members } = await supabase.from('members')
+    .select('name, join_date, memberships(plan_type)')
+    .order('created_at', { ascending:false }).limit(5);
+  document.getElementById('recent-members').innerHTML = members?.length
+    ? members.map(m => `<tr>
+        <td>${m.name}</td>
+        <td style="color:var(--muted)">${m.join_date}</td>
+        <td>${planBadge(m.memberships?.[0]?.plan_type)}</td>
+      </tr>`).join('')
+    : '<tr><td colspan="3"><div class="empty-state"><p>No members yet</p></div></td></tr>';
+
+  // Recent payments
+  const { data: pays } = await supabase.from('payments')
+    .select('amount, status, members(name)')
+    .order('created_at', { ascending:false }).limit(5);
+  document.getElementById('recent-payments').innerHTML = pays?.length
+    ? pays.map(p => `<tr>
+        <td>${p.members?.name || '—'}</td>
+        <td style="color:var(--accent);font-weight:500">₹${parseFloat(p.amount).toLocaleString('en-IN')}</td>
+        <td><span class="badge ${p.status==='paid'?'badge-green':p.status==='pending'?'badge-amber':'badge-red'}">${p.status}</span></td>
+      </tr>`).join('')
+    : '<tr><td colspan="3"><div class="empty-state"><p>No payments yet</p></div></td></tr>';
+
+  // Equipment
+  const { data: equip } = await supabase.from('equipment')
+    .select('*').order('condition');
+  document.getElementById('equip-table').innerHTML = equip?.length
+    ? equip.map(e => `<tr>
+        <td>${e.name}</td>
+        <td style="color:var(--muted)">${e.category||'—'}</td>
+        <td>${condBadge(e.condition)}</td>
+        <td style="color:var(--muted)">${e.purchase_date||'—'}</td>
+      </tr>`).join('')
+    : '<tr><td colspan="4"><div class="empty-state"><p>No equipment yet</p></div></td></tr>';
+}
+
+loadDashboard();
+</script>
+</body>
+</html>

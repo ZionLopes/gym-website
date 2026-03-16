@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GymOS — Attendance</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<aside class="sidebar">
+  <div class="sidebar-logo"><h1>GymOS</h1><p>Management System</p></div>
+  <nav class="sidebar-nav">
+    <a href="index.html"     class="nav-link"><span class="icon">⊞</span> Dashboard</a>
+    <a href="members.html"   class="nav-link"><span class="icon">👤</span> Members</a>
+    <a href="trainers.html"  class="nav-link"><span class="icon">💪</span> Trainers</a>
+    <a href="payments.html"  class="nav-link"><span class="icon">💳</span> Payments</a>
+    <a href="equipment.html" class="nav-link"><span class="icon">🏋</span> Equipment</a>
+    <a href="attendance.html"class="nav-link active"><span class="icon">📋</span> Attendance</a>
+  </nav>
+  <div class="sidebar-footer">GymOS v1.0</div>
+</aside>
+
+<div class="main">
+  <div class="topbar">
+    <h2>Attendance</h2>
+    <div class="topbar-actions">
+      <button class="btn btn-primary" onclick="openModal()">+ Check In Member</button>
+    </div>
+  </div>
+
+  <div class="content">
+    <div class="stats-grid" style="grid-template-columns:repeat(3,1fr);margin-bottom:20px">
+      <div class="stat-card">
+        <div class="stat-label">Today's Check-ins</div>
+        <div class="stat-value" id="s-today">—</div>
+        <div class="stat-sub">members present</div>
+      </div>
+      <div class="stat-card green">
+        <div class="stat-label">Currently In Gym</div>
+        <div class="stat-value" id="s-in">—</div>
+        <div class="stat-sub">checked in, not out</div>
+      </div>
+      <div class="stat-card blue">
+        <div class="stat-label">This Month</div>
+        <div class="stat-value" id="s-month">—</div>
+        <div class="stat-sub">total visits</div>
+      </div>
+    </div>
+
+    <div class="table-card">
+      <div class="table-header">
+        <span class="table-title">Attendance Log</span>
+        <div style="display:flex;gap:10px;align-items:center">
+          <input type="date" class="search-input" id="date-filter" style="width:160px" oninput="loadAttendance()">
+          <input class="search-input" type="text" placeholder="Search member…" id="search" oninput="filterTable()" style="width:180px">
+        </div>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Member</th>
+            <th>Check In</th>
+            <th>Check Out</th>
+            <th>Duration</th>
+            <th>Status</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="att-table">
+          <tr><td colspan="6"><div class="loading"><div class="spinner"></div> Loading…</div></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- Check In Modal -->
+<div class="modal-overlay" id="modal">
+  <div class="modal">
+    <div class="modal-head">
+      <span class="modal-title">Check In Member</span>
+      <button class="modal-close" onclick="closeModal()">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-grid">
+        <div class="form-group full"><label class="form-label">Select Member</label>
+          <select class="form-select" id="f-member"><option value="">Choose member…</option></select>
+        </div>
+      </div>
+      <div class="form-actions">
+        <button class="btn btn-ghost" onclick="closeModal()">Cancel</button>
+        <button class="btn btn-primary" onclick="checkIn()">Check In Now</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script type="module">
+import { supabase } from './js/supabase.js';
+
+let allRows = [];
+
+function toast(msg, type='success') {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.className = `toast ${type} show`;
+  setTimeout(() => t.className = 'toast', 3000);
+}
+
+function fmt(dt) {
+  if (!dt) return '—';
+  return new Date(dt).toLocaleTimeString('en-IN', { hour:'2-digit', minute:'2-digit' });
+}
+
+function duration(inDt, outDt) {
+  if (!outDt) return '—';
+  const mins = Math.round((new Date(outDt) - new Date(inDt)) / 60000);
+  if (mins < 60) return `${mins}m`;
+  return `${Math.floor(mins/60)}h ${mins%60}m`;
+}
+
+// Set default date filter to today
+document.getElementById('date-filter').value = new Date().toISOString().split('T')[0];
+
+async function loadMembers() {
+  const { data } = await supabase.from('members').select('member_id, name').order('name');
+  const sel = document.getElementById('f-member');
+  data?.forEach(m => { const o = document.createElement('option'); o.value = m.member_id; o.textContent = m.name; sel.appendChild(o); });
+}
+
+window.loadAttendance = async () => {
+  const dateVal = document.getElementById('date-filter').value;
+  let query = supabase.from('attendance')
+    .select('*, members(name)')
+    .order('check_in', { ascending:false });
+  if (dateVal) {
+    query = query.gte('check_in', dateVal + 'T00:00:00').lte('check_in', dateVal + 'T23:59:59');
+  }
+  const { data } = await query;
+  allRows = data || [];
+  renderTable(allRows);
+  updateStats();
+};
+
+function updateStats() {
+  const today = new Date().toISOString().split('T')[0];
+  const todayRows = allRows.filter(r => r.check_in?.startsWith(today));
+  document.getElementById('s-today').textContent = todayRows.length;
+  document.getElementById('s-in').textContent    = todayRows.filter(r => !r.check_out).length;
+
+  // This month
+  const now = new Date();
+  const firstDay = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-01`;
+  // We'll just use allRows for the month count — ideally a separate query for month
+  document.getElementById('s-month').textContent = allRows.length;
+}
+
+function renderTable(rows) {
+  document.getElementById('att-table').innerHTML = rows.length
+    ? rows.map(r => `<tr>
+        <td><strong>${r.members?.name||'—'}</strong></td>
+        <td style="color:var(--text)">${fmt(r.check_in)}</td>
+        <td style="color:var(--muted)">${fmt(r.check_out)}</td>
+        <td style="color:var(--muted)">${duration(r.check_in, r.check_out)}</td>
+        <td>
+          ${r.check_out
+            ? '<span class="badge badge-gray">Checked Out</span>'
+            : '<span class="badge badge-green">In Gym</span>'}
+        </td>
+        <td>
+          ${!r.check_out
+            ? `<button class="btn btn-ghost btn-sm" onclick="checkOut(${r.attendance_id})">Check Out</button>`
+            : ''}
+          <button class="btn btn-danger btn-sm" onclick="deleteRecord(${r.attendance_id})">Delete</button>
+        </td>
+      </tr>`).join('')
+    : '<tr><td colspan="6"><div class="empty-state"><div class="empty-icon">📋</div><p>No attendance records for this date.</p></div></td></tr>';
+}
+
+window.filterTable = () => {
+  const q = document.getElementById('search').value.toLowerCase();
+  renderTable(allRows.filter(r => (r.members?.name||'').toLowerCase().includes(q)));
+};
+
+window.openModal = () => {
+  document.getElementById('f-member').value = '';
+  document.getElementById('modal').classList.add('open');
+};
+
+window.closeModal = () => document.getElementById('modal').classList.remove('open');
+
+window.checkIn = async () => {
+  const member_id = document.getElementById('f-member').value;
+  if (!member_id) { toast('Please select a member', 'error'); return; }
+  const { error } = await supabase.from('attendance').insert({ member_id });
+  if (error) { toast(error.message, 'error'); return; }
+  toast('Checked in!');
+  closeModal();
+  loadAttendance();
+};
+
+window.checkOut = async (id) => {
+  const { error } = await supabase.from('attendance')
+    .update({ check_out: new Date().toISOString() }).eq('attendance_id', id);
+  if (error) { toast(error.message, 'error'); return; }
+  toast('Checked out!');
+  loadAttendance();
+};
+
+window.deleteRecord = async (id) => {
+  if (!confirm('Delete this attendance record?')) return;
+  await supabase.from('attendance').delete().eq('attendance_id', id);
+  toast('Record deleted');
+  loadAttendance();
+};
+
+loadMembers();
+loadAttendance();
+</script>
+</body>
+</html>

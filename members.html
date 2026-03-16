@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GymOS — Members</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<aside class="sidebar">
+  <div class="sidebar-logo"><h1>GymOS</h1><p>Management System</p></div>
+  <nav class="sidebar-nav">
+    <a href="index.html"     class="nav-link"><span class="icon">⊞</span> Dashboard</a>
+    <a href="members.html"   class="nav-link active"><span class="icon">👤</span> Members</a>
+    <a href="trainers.html"  class="nav-link"><span class="icon">💪</span> Trainers</a>
+    <a href="payments.html"  class="nav-link"><span class="icon">💳</span> Payments</a>
+    <a href="equipment.html" class="nav-link"><span class="icon">🏋</span> Equipment</a>
+    <a href="attendance.html"class="nav-link"><span class="icon">📋</span> Attendance</a>
+  </nav>
+  <div class="sidebar-footer">GymOS v1.0</div>
+</aside>
+
+<div class="main">
+  <div class="topbar">
+    <h2>Members</h2>
+    <div class="topbar-actions">
+      <button class="btn btn-primary" onclick="openModal()">+ Add Member</button>
+    </div>
+  </div>
+
+  <div class="content">
+    <div class="table-card">
+      <div class="table-header">
+        <span class="table-title">All Members</span>
+        <input class="search-input" type="text" placeholder="Search members…" id="search" oninput="filterTable()">
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Email</th>
+            <th>Phone</th>
+            <th>Trainer</th>
+            <th>Join Date</th>
+            <th>Plan</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="members-table">
+          <tr><td colspan="7"><div class="loading"><div class="spinner"></div> Loading…</div></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- Add Member Modal -->
+<div class="modal-overlay" id="modal">
+  <div class="modal">
+    <div class="modal-head">
+      <span class="modal-title" id="modal-title">Add Member</span>
+      <button class="modal-close" onclick="closeModal()">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-grid">
+        <div class="form-group"><label class="form-label">Full Name</label>
+          <input class="form-input" id="f-name" placeholder="Aditya Kumar"></div>
+        <div class="form-group"><label class="form-label">Email</label>
+          <input class="form-input" id="f-email" type="email" placeholder="aditya@email.com"></div>
+        <div class="form-group"><label class="form-label">Phone</label>
+          <input class="form-input" id="f-phone" placeholder="9000011111"></div>
+        <div class="form-group"><label class="form-label">Date of Birth</label>
+          <input class="form-input" id="f-dob" type="date"></div>
+        <div class="form-group full"><label class="form-label">Assign Trainer</label>
+          <select class="form-select" id="f-trainer"><option value="">— No Trainer —</option></select>
+        </div>
+        <div class="form-group"><label class="form-label">Membership Plan</label>
+          <select class="form-select" id="f-plan">
+            <option value="">— No Plan Yet —</option>
+            <option value="monthly">Monthly (₹1500)</option>
+            <option value="quarterly">Quarterly (₹4000)</option>
+            <option value="annual">Annual (₹12000)</option>
+          </select>
+        </div>
+        <div class="form-group"><label class="form-label">Start Date</label>
+          <input class="form-input" id="f-start" type="date"></div>
+      </div>
+      <div class="form-actions">
+        <button class="btn btn-ghost" onclick="closeModal()">Cancel</button>
+        <button class="btn btn-primary" onclick="saveMember()">Save Member</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script type="module">
+import { supabase } from './js/supabase.js';
+window.sb = supabase;
+
+let allMembers = [];
+let editId = null;
+
+function planBadge(p) {
+  const m = { monthly:'badge-blue', quarterly:'badge-amber', annual:'badge-green' };
+  return p ? `<span class="badge ${m[p]||'badge-gray'}">${p}</span>` : '<span class="badge badge-gray">None</span>';
+}
+
+function toast(msg, type='success') {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.className = `toast ${type} show`;
+  setTimeout(() => t.className = 'toast', 3000);
+}
+
+async function loadTrainers() {
+  const { data } = await supabase.from('trainers').select('trainer_id, name').order('name');
+  const sel = document.getElementById('f-trainer');
+  data?.forEach(t => { const o = document.createElement('option'); o.value = t.trainer_id; o.textContent = t.name; sel.appendChild(o); });
+}
+
+async function loadMembers() {
+  const { data, error } = await supabase.from('members')
+    .select('*, trainers(name), memberships(plan_type, end_date)')
+    .order('created_at', { ascending:false });
+  if (error) { toast('Failed to load members', 'error'); return; }
+  allMembers = data || [];
+  renderTable(allMembers);
+}
+
+function renderTable(rows) {
+  const today = new Date().toISOString().split('T')[0];
+  document.getElementById('members-table').innerHTML = rows.length
+    ? rows.map(m => {
+        const ms = m.memberships?.[0];
+        const active = ms && ms.end_date >= today;
+        return `<tr>
+          <td><strong>${m.name}</strong></td>
+          <td style="color:var(--muted)">${m.email}</td>
+          <td style="color:var(--muted)">${m.phone||'—'}</td>
+          <td>${m.trainers?.name || '<span style="color:var(--muted)">Unassigned</span>'}</td>
+          <td style="color:var(--muted)">${m.join_date||'—'}</td>
+          <td>
+            ${planBadge(ms?.plan_type)}
+            ${ms ? `<span class="badge ${active?'badge-green':'badge-red'}" style="margin-left:4px">${active?'Active':'Expired'}</span>` : ''}
+          </td>
+          <td>
+            <button class="btn btn-ghost btn-sm" onclick="editMember(${m.member_id})">Edit</button>
+            <button class="btn btn-danger btn-sm" onclick="deleteMember(${m.member_id})">Delete</button>
+          </td>
+        </tr>`;
+      }).join('')
+    : '<tr><td colspan="7"><div class="empty-state"><div class="empty-icon">👤</div><p>No members found. Add your first member!</p></div></td></tr>';
+}
+
+window.filterTable = () => {
+  const q = document.getElementById('search').value.toLowerCase();
+  renderTable(allMembers.filter(m => m.name.toLowerCase().includes(q) || m.email.toLowerCase().includes(q)));
+};
+
+window.openModal = () => {
+  editId = null;
+  document.getElementById('modal-title').textContent = 'Add Member';
+  ['f-name','f-email','f-phone','f-dob'].forEach(id => document.getElementById(id).value = '');
+  document.getElementById('f-trainer').value = '';
+  document.getElementById('f-plan').value = '';
+  document.getElementById('f-start').value = new Date().toISOString().split('T')[0];
+  document.getElementById('modal').classList.add('open');
+};
+
+window.closeModal = () => document.getElementById('modal').classList.remove('open');
+
+window.editMember = async (id) => {
+  const m = allMembers.find(x => x.member_id === id);
+  if (!m) return;
+  editId = id;
+  document.getElementById('modal-title').textContent = 'Edit Member';
+  document.getElementById('f-name').value  = m.name;
+  document.getElementById('f-email').value = m.email;
+  document.getElementById('f-phone').value = m.phone || '';
+  document.getElementById('f-dob').value   = m.dob || '';
+  document.getElementById('f-trainer').value = m.trainer_id || '';
+  document.getElementById('modal').classList.add('open');
+};
+
+window.saveMember = async () => {
+  const name  = document.getElementById('f-name').value.trim();
+  const email = document.getElementById('f-email').value.trim();
+  if (!name || !email) { toast('Name and email are required', 'error'); return; }
+
+  const payload = {
+    name, email,
+    phone:      document.getElementById('f-phone').value.trim() || null,
+    dob:        document.getElementById('f-dob').value || null,
+    trainer_id: document.getElementById('f-trainer').value || null,
+  };
+
+  let error;
+  if (editId) {
+    ({ error } = await supabase.from('members').update(payload).eq('member_id', editId));
+  } else {
+    const { data: newMember, error: insertErr } = await supabase.from('members').insert(payload).select().single();
+    error = insertErr;
+    // Auto-create membership if plan selected
+    const plan  = document.getElementById('f-plan').value;
+    const start = document.getElementById('f-start').value;
+    if (!insertErr && plan && start && newMember) {
+      const prices = { monthly:1500, quarterly:4000, annual:12000 };
+      const days   = { monthly:30,   quarterly:90,   annual:365 };
+      const end = new Date(start); end.setDate(end.getDate() + days[plan]);
+      await supabase.from('memberships').insert({
+        member_id: newMember.member_id,
+        plan_type: plan,
+        start_date: start,
+        end_date: end.toISOString().split('T')[0],
+        price: prices[plan]
+      });
+      await supabase.from('payments').insert({
+        member_id: newMember.member_id,
+        amount: prices[plan],
+        payment_date: start,
+        method: 'cash',
+        status: 'paid'
+      });
+    }
+  }
+
+  if (error) { toast(error.message, 'error'); return; }
+  toast(editId ? 'Member updated!' : 'Member added successfully!');
+  closeModal();
+  loadMembers();
+};
+
+window.deleteMember = async (id) => {
+  if (!confirm('Delete this member? This will also remove their memberships and payments.')) return;
+  const { error } = await supabase.from('members').delete().eq('member_id', id);
+  if (error) { toast(error.message, 'error'); return; }
+  toast('Member deleted');
+  loadMembers();
+};
+
+loadTrainers();
+loadMembers();
+</script>
+</body>
+</html>

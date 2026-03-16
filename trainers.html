@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GymOS — Trainers</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<aside class="sidebar">
+  <div class="sidebar-logo"><h1>GymOS</h1><p>Management System</p></div>
+  <nav class="sidebar-nav">
+    <a href="index.html"     class="nav-link"><span class="icon">⊞</span> Dashboard</a>
+    <a href="members.html"   class="nav-link"><span class="icon">👤</span> Members</a>
+    <a href="trainers.html"  class="nav-link active"><span class="icon">💪</span> Trainers</a>
+    <a href="payments.html"  class="nav-link"><span class="icon">💳</span> Payments</a>
+    <a href="equipment.html" class="nav-link"><span class="icon">🏋</span> Equipment</a>
+    <a href="attendance.html"class="nav-link"><span class="icon">📋</span> Attendance</a>
+  </nav>
+  <div class="sidebar-footer">GymOS v1.0</div>
+</aside>
+
+<div class="main">
+  <div class="topbar">
+    <h2>Trainers</h2>
+    <div class="topbar-actions">
+      <button class="btn btn-primary" onclick="openModal()">+ Add Trainer</button>
+    </div>
+  </div>
+
+  <div class="content">
+    <div class="table-card">
+      <div class="table-header">
+        <span class="table-title">All Trainers</span>
+        <input class="search-input" type="text" placeholder="Search trainers…" id="search" oninput="filterTable()">
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Specialization</th>
+            <th>Email</th>
+            <th>Phone</th>
+            <th>Salary</th>
+            <th>Members</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="trainers-table">
+          <tr><td colspan="7"><div class="loading"><div class="spinner"></div> Loading…</div></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- Modal -->
+<div class="modal-overlay" id="modal">
+  <div class="modal">
+    <div class="modal-head">
+      <span class="modal-title" id="modal-title">Add Trainer</span>
+      <button class="modal-close" onclick="closeModal()">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-grid">
+        <div class="form-group"><label class="form-label">Full Name</label>
+          <input class="form-input" id="f-name" placeholder="Rohit Sharma"></div>
+        <div class="form-group"><label class="form-label">Specialization</label>
+          <input class="form-input" id="f-spec" placeholder="Strength & Conditioning"></div>
+        <div class="form-group"><label class="form-label">Email</label>
+          <input class="form-input" id="f-email" type="email" placeholder="rohit@gymapp.com"></div>
+        <div class="form-group"><label class="form-label">Phone</label>
+          <input class="form-input" id="f-phone" placeholder="9876543210"></div>
+        <div class="form-group full"><label class="form-label">Monthly Salary (₹)</label>
+          <input class="form-input" id="f-salary" type="number" placeholder="35000"></div>
+      </div>
+      <div class="form-actions">
+        <button class="btn btn-ghost" onclick="closeModal()">Cancel</button>
+        <button class="btn btn-primary" onclick="saveTrainer()">Save Trainer</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script type="module">
+import { supabase } from './js/supabase.js';
+
+let allTrainers = [];
+let editId = null;
+
+function toast(msg, type='success') {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.className = `toast ${type} show`;
+  setTimeout(() => t.className = 'toast', 3000);
+}
+
+async function loadTrainers() {
+  const { data, error } = await supabase.from('trainers')
+    .select('*, members(member_id)')
+    .order('created_at', { ascending:false });
+  if (error) { toast('Failed to load trainers', 'error'); return; }
+  allTrainers = data || [];
+  renderTable(allTrainers);
+}
+
+function renderTable(rows) {
+  document.getElementById('trainers-table').innerHTML = rows.length
+    ? rows.map(t => `<tr>
+        <td><strong>${t.name}</strong></td>
+        <td><span class="badge badge-blue">${t.specialization||'—'}</span></td>
+        <td style="color:var(--muted)">${t.email}</td>
+        <td style="color:var(--muted)">${t.phone||'—'}</td>
+        <td style="color:var(--accent);font-weight:500">₹${parseFloat(t.salary||0).toLocaleString('en-IN')}</td>
+        <td><span class="badge badge-gray">${(t.members||[]).length} members</span></td>
+        <td>
+          <button class="btn btn-ghost btn-sm" onclick="editTrainer(${t.trainer_id})">Edit</button>
+          <button class="btn btn-danger btn-sm" onclick="deleteTrainer(${t.trainer_id})">Delete</button>
+        </td>
+      </tr>`).join('')
+    : '<tr><td colspan="7"><div class="empty-state"><div class="empty-icon">💪</div><p>No trainers found. Add your first trainer!</p></div></td></tr>';
+}
+
+window.filterTable = () => {
+  const q = document.getElementById('search').value.toLowerCase();
+  renderTable(allTrainers.filter(t => t.name.toLowerCase().includes(q) || (t.specialization||'').toLowerCase().includes(q)));
+};
+
+window.openModal = () => {
+  editId = null;
+  document.getElementById('modal-title').textContent = 'Add Trainer';
+  ['f-name','f-spec','f-email','f-phone','f-salary'].forEach(id => document.getElementById(id).value = '');
+  document.getElementById('modal').classList.add('open');
+};
+
+window.closeModal = () => document.getElementById('modal').classList.remove('open');
+
+window.editTrainer = (id) => {
+  const t = allTrainers.find(x => x.trainer_id === id);
+  if (!t) return;
+  editId = id;
+  document.getElementById('modal-title').textContent = 'Edit Trainer';
+  document.getElementById('f-name').value   = t.name;
+  document.getElementById('f-spec').value   = t.specialization || '';
+  document.getElementById('f-email').value  = t.email;
+  document.getElementById('f-phone').value  = t.phone || '';
+  document.getElementById('f-salary').value = t.salary || '';
+  document.getElementById('modal').classList.add('open');
+};
+
+window.saveTrainer = async () => {
+  const name  = document.getElementById('f-name').value.trim();
+  const email = document.getElementById('f-email').value.trim();
+  if (!name || !email) { toast('Name and email required', 'error'); return; }
+
+  const payload = {
+    name, email,
+    specialization: document.getElementById('f-spec').value.trim() || null,
+    phone:          document.getElementById('f-phone').value.trim() || null,
+    salary:         parseFloat(document.getElementById('f-salary').value) || null,
+  };
+
+  const { error } = editId
+    ? await supabase.from('trainers').update(payload).eq('trainer_id', editId)
+    : await supabase.from('trainers').insert(payload);
+
+  if (error) { toast(error.message, 'error'); return; }
+  toast(editId ? 'Trainer updated!' : 'Trainer added!');
+  closeModal();
+  loadTrainers();
+};
+
+window.deleteTrainer = async (id) => {
+  if (!confirm('Delete this trainer? Their members will be unassigned.')) return;
+  const { error } = await supabase.from('trainers').delete().eq('trainer_id', id);
+  if (error) { toast(error.message, 'error'); return; }
+  toast('Trainer deleted');
+  loadTrainers();
+};
+
+loadTrainers();
+</script>
+</body>
+</html>
